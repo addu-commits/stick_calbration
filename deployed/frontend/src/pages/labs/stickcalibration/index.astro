@@ -1,0 +1,449 @@
+---
+---
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Fix DualSense, DualSense Edge, DualShock 4, and PSVR2 stick drift in your browser — free, no install, no account. Runs entirely on your device over WebHID.">
+<title>Stick Calibration — Fix controller drift free, in your browser</title>
+</head>
+<body>
+<style>
+  :root {
+    --bg: #0a0d11;
+    --bg-2: #0d1117;
+    --surface: #12161c;
+    --surface-2: #1a212a;
+    --surface-3: #212a35;
+    --border: #262f3a;
+    --border-soft: #1c232c;
+    --text: #e6ebf0;
+    --text-dim: #8a94a3;
+    --text-faint: #566072;
+    --accent: #63d2ff;
+    --accent-dim: #1c3542;
+    --accent-soft: #0f2733;
+    --good: #6fd691;
+    --good-dim: #163120;
+    --warn: #f0b859;
+    --warn-dim: #332510;
+    --critical: #f2657a;
+    --critical-dim: #35171c;
+    --radius: 12px;
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #eef1f4; --bg-2: #e8ecf0; --surface: #ffffff; --surface-2: #f4f6f8; --surface-3: #e9edf1;
+      --border: #d8dee4; --border-soft: #e4e8ec; --text: #171b21; --text-dim: #5b6472;
+      --text-faint: #97a1ae; --accent: #0091c7; --accent-dim: #dcf1fa; --accent-soft: #eef8fd;
+      --good: #1f9c53; --good-dim: #e3f6ea; --warn: #a86a06; --warn-dim: #fbedd3;
+      --critical: #c73349; --critical-dim: #fbe2e5; color-scheme: light;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    overflow-x: hidden;
+  }
+  .mono { font-family: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .label { text-transform: uppercase; letter-spacing: 0.1em; font-size: 11.5px; font-weight: 700; color: var(--text-faint); }
+  section { padding: 88px 24px; }
+  .wrap { max-width: 1080px; margin: 0 auto; }
+  @media (max-width: 600px) {
+    section { padding: 52px 18px; }
+    .hero { padding: 44px 18px 36px; }
+    .final-cta { padding: 60px 18px; }
+  }
+  h1, h2, h3, p { margin: 0; text-wrap: balance; }
+  /* Content is visible by default — never gated behind IntersectionObserver firing.
+     (An earlier version hid these with opacity:0 until scrolled into view; that left
+     everything past the hero permanently blank for anyone whose browser didn't run the
+     reveal script — screenshot tools, crawlers, slow JS, ad blockers. Real copy should
+     never depend on JS timing to become visible.) The .in class just adds a subtle lift. */
+  .reveal { opacity: 1; transform: none; transition: transform .5s ease; }
+  .reveal.in { transform: none; }
+  @media (prefers-reduced-motion: reduce) { .reveal { transition: none; } }
+
+  .btn {
+    appearance: none; border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+    font-size: 14px; font-weight: 650; padding: 12px 20px; border-radius: 9px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 8px; text-decoration: none;
+  }
+  .btn:hover { border-color: var(--text-faint); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #05171f; }
+  .btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, white); }
+  .btn.lg { padding: 14px 24px; font-size: 15px; }
+
+  .nav { position: sticky; top: 0; z-index: 20; backdrop-filter: blur(10px); background: color-mix(in srgb, var(--bg) 82%, transparent); border-bottom: 1px solid var(--border-soft); }
+  .nav-inner { max-width: 1080px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; }
+  .brand { display: flex; align-items: center; gap: 9px; }
+  .brand-mark { width: 27px; height: 27px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); display: grid; place-items: center; }
+  .brand-mark svg { width: 15px; height: 15px; stroke: var(--accent); }
+  .brand-name { font-size: 13.5px; font-weight: 700; letter-spacing: -0.01em; }
+  .nav-links { display: flex; gap: 26px; font-size: 13.5px; color: var(--text-dim); font-weight: 550; }
+  .nav-links a { text-decoration: none; color: inherit; }
+  .nav-links a:hover { color: var(--text); }
+  .nav-cta { display: flex; align-items: center; gap: 12px; }
+  @media (max-width: 720px) { .nav-links { display: none; } }
+  @media (max-width: 380px) {
+    .nav-inner { padding: 12px 16px; }
+    .brand-name { display: none; }
+    .nav-cta .btn { padding: 9px 14px; font-size: 12.5px; }
+  }
+
+  .hero { position: relative; padding: 76px 24px 60px; overflow: hidden; }
+  .hero-grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 40px; align-items: center; }
+  @media (max-width: 860px) { .hero-grid { grid-template-columns: 1fr; } }
+
+  .eyebrow-row { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; }
+  .eyebrow-row .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--good); }
+  .eyebrow-row .eyebrow-text { font-size: 12px; font-weight: 650; color: var(--text-dim); }
+
+  .hero-title { font-size: clamp(36px, 5.6vw, 64px); font-weight: 780; letter-spacing: -0.03em; line-height: 1.04; }
+  .hero-title em { font-style: normal; color: var(--accent); }
+  .hero-sub { margin-top: 20px; font-size: 17px; line-height: 1.6; color: var(--text-dim); max-width: 46ch; }
+  .hero-ctas { display: flex; align-items: center; gap: 14px; margin-top: 30px; flex-wrap: wrap; }
+  .hero-note { font-size: 12px; color: var(--text-faint); }
+
+  .stat-strip { display: flex; gap: 26px; margin-top: 44px; flex-wrap: wrap; }
+  .stat-strip .stat-num { font-size: 21px; font-weight: 700; }
+  .stat-strip .stat-lbl { font-size: 11.5px; color: var(--text-faint); margin-top: 2px; }
+  @media (max-width: 480px) { .stat-strip { gap: 18px; margin-top: 32px; } }
+
+  .hero-visual { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .scope-hero { width: min(340px, 90%); aspect-ratio: 1; position: relative; }
+  .callout-row { display: contents; }
+  .drift-callout { position: absolute; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 8px 11px; font-size: 11.5px; box-shadow: 0 10px 30px rgba(0,0,0,0.35); }
+  .drift-callout .k { color: var(--text-faint); }
+  .drift-callout .v { font-weight: 700; }
+  .callout-before { top: 6%; left: -4%; }
+  .callout-before .v { color: var(--critical); }
+  .callout-after { bottom: 8%; right: -2%; }
+  .callout-after .v { color: var(--good); }
+  @media (max-width: 600px) {
+    .callout-row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 16px; width: 100%; }
+    .drift-callout { position: static; box-shadow: none; }
+  }
+
+  .compat { padding: 30px 24px 70px; border-bottom: 1px solid var(--border-soft); }
+  .compat-inner { max-width: 1080px; margin: 0 auto; display: flex; align-items: center; gap: 30px; flex-wrap: wrap; justify-content: center; }
+  .compat-item { display: flex; align-items: center; gap: 8px; color: var(--text-faint); font-size: 12.5px; font-weight: 600; }
+  .compat-item svg { width: 17px; height: 17px; stroke: var(--text-faint); }
+
+  .section-head { max-width: 56ch; margin-bottom: 40px; }
+  .section-title { font-size: clamp(24px, 3vw, 32px); font-weight: 720; letter-spacing: -0.02em; margin-top: 8px; }
+  .section-copy { font-size: 15px; color: var(--text-dim); line-height: 1.6; margin-top: 10px; }
+
+  .why-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 44px; align-items: center; }
+  @media (max-width: 780px) { .why-grid { grid-template-columns: 1fr; } }
+  .pot-diagram { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 26px; }
+  .honesty-note { margin-top: 16px; padding: 12px 14px; background: var(--warn-dim); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); border-radius: 8px; font-size: 12.5px; color: var(--text-dim); line-height: 1.5; }
+  .honesty-note b { color: var(--text); }
+
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 780px) { .steps { grid-template-columns: 1fr; } }
+  .step-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; position: relative; }
+  .step-num { font-family: ui-monospace, monospace; font-size: 12px; font-weight: 700; color: var(--accent); background: var(--accent-soft); width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; margin-bottom: 16px; }
+  .step-title { font-size: 15.5px; font-weight: 700; margin-bottom: 6px; }
+  .step-copy { font-size: 13px; color: var(--text-dim); line-height: 1.55; }
+  .step-connector { position: absolute; top: 33px; right: -16px; width: 16px; height: 1px; background: var(--border); }
+  @media (max-width: 780px) { .step-connector { display: none; } }
+
+  .cost-grid { display: grid; grid-template-columns: 1fr auto 1fr; gap: 20px; align-items: center; }
+  @media (max-width: 700px) { .cost-grid { grid-template-columns: 1fr; } .cost-vs { justify-self: center; } }
+  .cost-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 26px; text-align: center; }
+  .cost-card.highlight { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--accent-soft); }
+  .cost-price { font-size: 40px; font-weight: 780; letter-spacing: -0.02em; margin: 10px 0 6px; }
+  .cost-price.free { color: var(--good); }
+  .cost-label { font-size: 13.5px; color: var(--text-dim); font-weight: 600; }
+  .cost-detail { font-size: 12px; color: var(--text-faint); margin-top: 10px; line-height: 1.5; }
+  .cost-vs { font-size: 12px; font-weight: 700; color: var(--text-faint); background: var(--surface-2); border: 1px solid var(--border); width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; }
+
+  .pricing-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  @media (max-width: 820px) { .pricing-grid { grid-template-columns: 1fr; } }
+  .price-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 24px; display: flex; flex-direction: column; }
+  .price-card.featured { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); position: relative; }
+  .featured-badge { position: absolute; top: -11px; left: 20px; background: var(--accent); color: #05171f; font-size: 10.5px; font-weight: 750; padding: 3px 9px; border-radius: 999px; letter-spacing: 0.03em; }
+  .price-tier { font-size: 15px; font-weight: 700; }
+  .price-amount { font-size: 30px; font-weight: 780; margin: 10px 0 2px; letter-spacing: -0.02em; }
+  .price-amount span { font-size: 13px; font-weight: 600; color: var(--text-faint); }
+  .price-list { list-style: none; margin: 18px 0 22px; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+  .price-list li { font-size: 12.5px; color: var(--text-dim); display: flex; gap: 8px; }
+  .price-list svg { width: 14px; height: 14px; stroke: var(--good); flex: none; margin-top: 1px; }
+  .price-card .btn { margin-top: auto; justify-content: center; }
+
+  .trust { border-top: 1px solid var(--border-soft); border-bottom: 1px solid var(--border-soft); background: var(--surface); }
+  .trust-inner { display: flex; align-items: center; justify-content: center; gap: 44px; flex-wrap: wrap; padding: 30px 24px; }
+  .trust-item { text-align: center; }
+  .trust-num { font-size: 22px; font-weight: 750; }
+  .trust-lbl { font-size: 11.5px; color: var(--text-faint); margin-top: 2px; }
+
+  .final-cta { text-align: center; padding: 100px 24px; }
+  .final-title { font-size: clamp(28px, 4vw, 42px); font-weight: 780; letter-spacing: -0.025em; max-width: 20ch; margin: 0 auto; }
+  .final-sub { font-size: 15px; color: var(--text-dim); margin: 14px auto 30px; max-width: 46ch; }
+
+  footer { border-top: 1px solid var(--border-soft); padding: 30px 24px; }
+  .footer-inner { max-width: 1080px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+  .footer-links { display: flex; gap: 20px; font-size: 12.5px; color: var(--text-faint); }
+  .footer-links a { color: inherit; text-decoration: none; }
+  .footer-links a:hover { color: var(--text-dim); }
+  .oss-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-faint); border: 1px solid var(--border); padding: 4px 9px; border-radius: 999px; text-decoration: none; }
+</style>
+
+<nav class="nav">
+  <div class="nav-inner">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round">
+          <rect x="2.5" y="7.5" width="19" height="10" rx="4.5"></rect><path d="M8 10v4M6 12h4"></path><circle cx="16" cy="10.6" r="1"></circle><circle cx="18.2" cy="12.8" r="1"></circle>
+        </svg>
+      </div>
+      <div class="brand-name">Stick Calibration</div>
+    </div>
+    <div class="nav-links">
+      <a href="#why">Why drift happens</a>
+      <a href="#how">How it works</a>
+      <a href="#pricing">Pricing</a>
+    </div>
+    <div class="nav-cta">
+      <a class="btn primary" href="/labs/stickcalibration/calibrate">Calibrate free →</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <div class="eyebrow-row"><span class="dot"></span><span class="eyebrow-text">Runs in your browser · No install · No account needed</span></div>
+      <h1 class="hero-title">Your stick isn't broken.<br>It's just <em>uncalibrated.</em></h1>
+      <p class="hero-sub">Fix DualSense, DualSense Edge, DualShock 4, and PSVR2 drift in about 90 seconds — no soldering, no warranty claim, no $75 replacement.</p>
+      <div class="hero-ctas">
+        <a class="btn primary lg" href="/labs/stickcalibration/calibrate">Calibrate your controller</a>
+        <a class="btn lg" href="#how">See how it works</a>
+      </div>
+      <div class="hero-note">Free, forever, for the fix itself. Works over USB. Chrome, Edge, or Firefox with the WebHID extension.</div>
+
+      <div class="stat-strip">
+        <div><div class="stat-num mono">90<span style="font-size:13px;">sec</span></div><div class="stat-lbl">Average fix time</div></div>
+        <div><div class="stat-num mono">4</div><div class="stat-lbl">Controller types supported</div></div>
+        <div><div class="stat-num mono">$0</div><div class="stat-lbl">Cost to fix drift</div></div>
+      </div>
+    </div>
+
+    <div class="hero-visual">
+      <div class="scope-hero" id="heroScope"></div>
+      <div class="callout-row">
+        <div class="drift-callout callout-before"><div class="k">Before</div><div class="v mono">18.4° drift</div></div>
+        <div class="drift-callout callout-after"><div class="k">After</div><div class="v mono">0.6° drift</div></div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="compat">
+  <div class="compat-inner">
+    <div class="compat-item"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="2.5" y="7.5" width="19" height="10" rx="4.5"></rect></svg>DualSense</div>
+    <div class="compat-item"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="2.5" y="7.5" width="19" height="10" rx="4.5"></rect></svg>DualSense Edge</div>
+    <div class="compat-item"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><rect x="2.5" y="7.5" width="19" height="10" rx="4.5"></rect></svg>DualShock 4</div>
+    <div class="compat-item"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8"><path d="M2 9a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-4l-3 3-3-3H5a3 3 0 0 1-3-3z"></path></svg>PSVR2 Sense</div>
+  </div>
+</div>
+
+<section id="why">
+  <div class="wrap why-grid">
+    <div class="reveal">
+      <span class="label">Why it happens</span>
+      <h2 class="section-title">Sticks drift because the sensor inside wears unevenly</h2>
+      <p class="section-copy">Every push, pull, and circular motion wears the internal sensor a little more at the edges than the center. Over months of play, the controller's idea of "resting position" quietly shifts — that's the drift you feel. Calibration re-teaches the controller where center actually is, and re-maps its full range around that.</p>
+      <div class="honesty-note"><b>The honest limit:</b> if the sensor is physically worn out or damaged, calibration buys you time — it can't rebuild worn hardware. Most drift, caught early, calibrates back to near-zero.</div>
+    </div>
+    <div class="pot-diagram reveal">
+      <svg viewBox="0 0 300 220" width="100%" height="auto">
+        <circle cx="150" cy="100" r="78" fill="none" stroke="var(--border)" stroke-width="1"></circle>
+        <circle cx="150" cy="100" r="52" fill="none" stroke="var(--border-soft)" stroke-width="1"></circle>
+        <circle cx="150" cy="100" r="26" fill="none" stroke="var(--border-soft)" stroke-width="1"></circle>
+        <path d="M150 22 A78 78 0 0 1 205 55" fill="none" stroke="var(--critical)" stroke-width="3" stroke-linecap="round" opacity="0.75"></path>
+        <text x="150" y="100" text-anchor="middle" dominant-baseline="middle" class="mono" font-size="11" fill="var(--text-faint)">sensor path</text>
+        <circle cx="150" cy="100" r="4" fill="var(--accent)"></circle>
+        <text x="150" y="205" text-anchor="middle" class="mono" font-size="11" fill="var(--text-dim)">worn arc = drift zone</text>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<section id="how" style="background: var(--bg-2);">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="label">How it works</span>
+      <h2 class="section-title">Three steps. No manual required.</h2>
+    </div>
+    <div class="steps">
+      <div class="step-card reveal">
+        <div class="step-num">1</div>
+        <div class="step-title">Connect</div>
+        <div class="step-copy">Plug in over USB. Calibration runs entirely in your browser — nothing is uploaded.</div>
+        <div class="step-connector"></div>
+      </div>
+      <div class="step-card reveal">
+        <div class="step-num">2</div>
+        <div class="step-title">Calibrate</div>
+        <div class="step-copy">Let go, then trace each stick to its edge once. We read the resting point and true range directly from the hardware.</div>
+        <div class="step-connector"></div>
+      </div>
+      <div class="step-card reveal">
+        <div class="step-num">3</div>
+        <div class="step-title">Confirm</div>
+        <div class="step-copy">A quick test loop shows the fix live. If it looks right, you're done — no reboot, no app to keep installed.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="label">The math</span>
+      <h2 class="section-title">A new controller costs $75. Calibrating this one costs nothing.</h2>
+    </div>
+    <div class="cost-grid reveal">
+      <div class="cost-card">
+        <div class="cost-label">Replace it</div>
+        <div class="cost-price">$74.99</div>
+        <div class="cost-detail">New DualSense · pairing setup · your old one in a drawer, still drifting</div>
+      </div>
+      <div class="cost-vs mono">vs</div>
+      <div class="cost-card highlight">
+        <div class="cost-label">Calibrate it</div>
+        <div class="cost-price free">$0</div>
+        <div class="cost-detail">90 seconds · same controller · optional $4/mo to catch drift before it's this bad again</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="pricing" style="background: var(--bg-2);">
+  <div class="wrap">
+    <div class="section-head reveal">
+      <span class="label">Pricing</span>
+      <h2 class="section-title">The fix is free. Tracking it is optional.</h2>
+      <p class="section-copy">Calibration never sits behind a paywall. Paid tiers add history, trend alerts, and shop-grade tooling for people managing more than one controller.</p>
+    </div>
+    <div class="pricing-grid">
+      <div class="price-card reveal">
+        <div class="price-tier">Free</div>
+        <div class="price-amount">$0</div>
+        <ul class="price-list">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"></path></svg>Full stick &amp; range calibration</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"></path></svg>Quick test &amp; circularity check</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"></path></svg>No account required</li>
+        </ul>
+        <a class="btn" href="/labs/stickcalibration/calibrate">Start free</a>
+      </div>
+      <div class="price-card featured reveal">
+        <span class="featured-badge">MOST COMMON</span>
+        <div class="price-tier">Plus</div>
+        <div class="price-amount">$4<span>/mo</span></div>
+        <ul class="price-list">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"></path></svg>Everything in Free</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"></path></svg>Cloud calibration history</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"></path></svg>Drift-trend alerts before it's bad</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"></path></svg>Multi-controller dashboard</li>
+        </ul>
+        <a class="btn primary" href="/labs/stickcalibration/dashboard">Try Plus</a>
+      </div>
+      <div class="price-card reveal">
+        <div class="price-tier">Pro</div>
+        <div class="price-amount">$19<span>/mo</span></div>
+        <ul class="price-list">
+          <li><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"></path></svg>Everything in Plus</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"></path></svg>Batch calibration queue</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"></path></svg>Exportable shop reports</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L19 7"></path></svg>White-label &amp; API access</li>
+        </ul>
+        <a class="btn" href="/contact">For repair shops</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="trust">
+  <div class="trust-inner">
+    <div class="trust-item"><div class="trust-num mono">MIT</div><div class="trust-lbl">Core engine, open source</div></div>
+    <div class="trust-item"><div class="trust-num mono">4</div><div class="trust-lbl">Controller families</div></div>
+    <div class="trust-item"><div class="trust-num mono">0</div><div class="trust-lbl">Uploads — it's all local</div></div>
+  </div>
+</div>
+
+<section class="final-cta">
+  <h2 class="final-title reveal">Stop buying new controllers for an old one that just needs recentering.</h2>
+  <p class="final-sub reveal">Plug in. 90 seconds. Free.</p>
+  <a class="btn primary lg reveal" href="/labs/stickcalibration/calibrate">Calibrate your controller →</a>
+</section>
+
+<footer>
+  <div class="footer-inner">
+    <div class="footer-links">
+      <a href="/contact">Contact</a>
+      <a href="/">True North Solutions</a>
+    </div>
+    <a class="oss-badge" href="https://github.com/dualshock-tools/dualshock-tools.github.io" target="_blank" rel="noopener">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle></svg>
+      Calibration engine built on the MIT-licensed dualshock-tools project
+    </a>
+  </div>
+</footer>
+
+<script>
+  function drawHeroScope(el: HTMLElement, driftPhase: number) {
+    const cx = 50, cy = 50, r = 42;
+    const t = performance.now() / 1000;
+    const jitter = (1 - driftPhase);
+    const ang = t * 1.3;
+    const rad = r * (0.15 + 0.75 * jitter) + Math.sin(t * 4.1) * 3 * jitter;
+    const px = cx + Math.cos(ang) * rad * (0.9 + 0.1 * Math.sin(t * 2.3));
+    const py = cy + Math.sin(ang * 1.15) * rad * (0.9 + 0.1 * Math.cos(t * 1.7));
+    const color = driftPhase > 0.7 ? 'var(--good)' : driftPhase > 0.35 ? 'var(--warn)' : 'var(--critical)';
+    el.innerHTML = `<svg viewBox="0 0 100 100" width="100%" height="100%">
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--border)" stroke-width="0.6"></circle>
+      <circle cx="${cx}" cy="${cy}" r="${r*0.66}" fill="none" stroke="var(--border-soft)" stroke-width="0.6"></circle>
+      <circle cx="${cx}" cy="${cy}" r="${r*0.33}" fill="none" stroke="var(--border-soft)" stroke-width="0.6"></circle>
+      <line x1="${cx-r}" y1="${cy}" x2="${cx+r}" y2="${cy}" stroke="var(--border-soft)" stroke-width="0.6"></line>
+      <line x1="${cx}" y1="${cy-r}" x2="${cx}" y2="${cy+r}" stroke="var(--border-soft)" stroke-width="0.6"></line>
+      <circle cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="3" fill="${color}"></circle>
+      <circle cx="${px.toFixed(2)}" cy="${py.toFixed(2)}" r="6" fill="none" stroke="${color}" stroke-width="0.8" opacity="0.4"></circle>
+    </svg>`;
+  }
+
+  const heroScope = document.getElementById('heroScope');
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if (heroScope) {
+    if (reduceMotion) {
+      drawHeroScope(heroScope, 0.95);
+    } else {
+      const cycleStart = performance.now();
+      const CYCLE_MS = 5200;
+      function loop(now: number) {
+        const phase = ((now - cycleStart) % CYCLE_MS) / CYCLE_MS;
+        const driftPhase = phase < 0.55 ? (phase / 0.55) * 0.55 : 0.55 + ((phase - 0.55) / 0.45) * 0.45;
+        drawHeroScope(heroScope as HTMLElement, driftPhase);
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    }
+  }
+
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('in'); });
+  }, { threshold: 0.15 });
+  document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+{
+  "name": "@stick-calibration/hid-protocol",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "license": "MIT",
+  "description": "WebHID calibration protocol for DualShock 4, DualSense, DualSense Edge, and PSVR2 Sense controllers. Core controller/report logic ported from dualshock-tools/dualshock-tools.github.io (MIT) — see NOTICE.md."
+}

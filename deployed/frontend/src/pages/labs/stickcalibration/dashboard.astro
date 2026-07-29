@@ -1,0 +1,393 @@
+---
+const SUPABASE_URL = import.meta.env.PUBLIC_SUPABASE_URL || '';
+const SUPABASE_ANON_KEY = import.meta.env.PUBLIC_SUPABASE_ANON_KEY || '';
+---
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, follow">
+<title>Dashboard — Stick Calibration</title>
+</head>
+<body>
+<style>
+  :root {
+    --bg: #0a0d11; --surface: #12161c; --surface-2: #1a212a; --surface-3: #212a35;
+    --border: #262f3a; --border-soft: #1c232c; --text: #e6ebf0; --text-dim: #8a94a3;
+    --text-faint: #566072; --accent: #63d2ff; --accent-dim: #1c3542;
+    --good: #6fd691; --good-dim: #163120; --warn: #f0b859; --warn-dim: #332510;
+    --critical: #f2657a; --critical-dim: #35171c; --radius: 10px; color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #eef1f4; --surface: #ffffff; --surface-2: #f4f6f8; --surface-3: #e9edf1;
+      --border: #d8dee4; --border-soft: #e4e8ec; --text: #171b21; --text-dim: #5b6472;
+      --text-faint: #97a1ae; --accent: #0091c7; --accent-dim: #dcf1fa;
+      --good: #1f9c53; --good-dim: #e3f6ea; --warn: #a86a06; --warn-dim: #fbedd3;
+      --critical: #c73349; --critical-dim: #fbe2e5; color-scheme: light;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; min-height: 100vh; }
+  .mono { font-family: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .label { text-transform: uppercase; letter-spacing: 0.09em; font-size: 11px; font-weight: 650; color: var(--text-faint); }
+  a { color: inherit; }
+
+  .shell { display: grid; grid-template-columns: 224px 1fr; min-height: 100vh; }
+  @media (max-width: 860px) {
+    .shell { grid-template-columns: 1fr; }
+    .sidenav { flex-direction: row; align-items: center; border-right: none; border-bottom: 1px solid var(--border-soft); padding: 12px 16px; gap: 16px; overflow-x: auto; }
+    .brand { flex: none; }
+    .sidenav-foot { margin-top: 0; flex: none; }
+  }
+  .sidenav { border-right: 1px solid var(--border-soft); padding: 20px 14px; display: flex; flex-direction: column; gap: 22px; }
+  .brand { display: flex; align-items: center; gap: 9px; padding: 0 6px; }
+  .brand-mark { width: 28px; height: 28px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); display: grid; place-items: center; flex: none; }
+  .brand-mark svg { width: 16px; height: 16px; stroke: var(--accent); }
+  .brand-name { font-size: 13.5px; font-weight: 650; letter-spacing: -0.01em; }
+  .sidenav-foot { margin-top: auto; }
+  .plan-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: 9px; padding: 12px; font-size: 12px; }
+  .plan-card .label { margin-bottom: 5px; }
+  .plan-name { font-size: 14px; font-weight: 650; margin-bottom: 2px; }
+  .plan-meta { color: var(--text-faint); font-size: 11.5px; margin-bottom: 10px; }
+  .plan-card .btn { width: 100%; justify-content: center; }
+
+  .main { padding: 26px 30px 60px; max-width: 1180px; }
+  @media (max-width: 480px) { .main { padding: 18px 16px 48px; } }
+  .topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
+  .page-title { font-size: 21px; font-weight: 650; letter-spacing: -0.015em; margin: 0 0 4px; }
+  .page-sub { font-size: 13px; color: var(--text-dim); margin: 0; }
+  .avatar-chip { display: flex; align-items: center; gap: 10px; }
+  .avatar { width: 30px; height: 30px; border-radius: 50%; background: var(--accent-dim); color: var(--accent); display: grid; place-items: center; font-size: 12px; font-weight: 700; border: 1px solid var(--border); }
+
+  .kpi-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 26px; }
+  @media (max-width: 700px) { .kpi-row { grid-template-columns: repeat(2, 1fr); } }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
+  .kpi .label { margin-bottom: 8px; }
+  .kpi-val { font-size: 25px; font-weight: 650; letter-spacing: -0.01em; }
+  .kpi-note { font-size: 11.5px; color: var(--text-faint); margin-top: 3px; }
+
+  .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .section-title { font-size: 15px; font-weight: 650; }
+
+  .btn { appearance: none; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 12.5px; font-weight: 600; padding: 8px 13px; border-radius: 7px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: border-color .15s, background .15s; text-decoration: none; }
+  .btn:hover { border-color: var(--text-faint); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #05171f; }
+  .btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, white); }
+  .btn.small { padding: 6px 10px; font-size: 11.5px; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .controller-grid { display: flex; flex-direction: column; gap: 10px; margin-bottom: 32px; }
+  .controller-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .controller-row { display: grid; grid-template-columns: auto 1fr auto auto; grid-template-areas: "icon name meta chevron"; align-items: center; gap: 18px; padding: 14px 16px; cursor: pointer; }
+  @media (max-width: 640px) {
+    .controller-row { grid-template-columns: auto 1fr auto; grid-template-areas: "icon name chevron" "meta meta meta"; row-gap: 10px; }
+    .cr-meta { text-align: left !important; }
+  }
+  .cr-icon { grid-area: icon; width: 38px; height: 38px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); display: grid; place-items: center; flex: none; }
+  .cr-icon svg { width: 19px; height: 19px; stroke: var(--text-dim); }
+  .cr-name-wrap { grid-area: name; min-width: 0; }
+  .cr-name { font-size: 13.5px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cr-id { font-size: 11.5px; color: var(--text-faint); margin-top: 1px; }
+  .cr-meta { grid-area: meta; font-size: 11.5px; color: var(--text-faint); text-align: right; white-space: nowrap; }
+  .cr-chevron { grid-area: chevron; width: 16px; height: 16px; stroke: var(--text-faint); transition: transform .15s; flex: none; }
+  .controller-card.open .cr-chevron { transform: rotate(180deg); }
+  .health-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 650; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+  .health-chip .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+  .health-chip.good { color: var(--good); background: var(--good-dim); }
+  .health-chip.none { color: var(--text-faint); background: var(--surface-2); }
+
+  .detail-panel { border-top: 1px solid var(--border-soft); padding: 18px 16px 20px; display: none; }
+  .controller-card.open .detail-panel { display: block; }
+  .table-scroll { overflow-x: auto; }
+  table.history { width: 100%; min-width: 320px; border-collapse: collapse; font-size: 12px; }
+  table.history th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-faint); font-weight: 650; padding: 0 8px 8px; }
+  table.history td { padding: 7px 8px; border-top: 1px solid var(--border-soft); color: var(--text-dim); }
+  table.history td:first-child, table.history th:first-child { padding-left: 0; }
+  .drift-improve { color: var(--good); font-weight: 600; }
+  .empty-history { font-size: 12px; color: var(--text-faint); padding: 6px 0; }
+  .detail-actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+
+  .gate { max-width: 380px; margin: 12vh auto; text-align: center; }
+  .gate input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 13px; margin: 14px 0; }
+  .gate .btn { width: 100%; justify-content: center; }
+  .hint { font-size: 12px; color: var(--text-faint); margin-top: 10px; line-height: 1.5; }
+  .err { color: var(--critical); font-size: 12.5px; margin-top: 8px; }
+  .config-warning { background: var(--warn-dim); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: 8px; padding: 12px 14px; font-size: 12.5px; color: var(--text-dim); line-height: 1.5; max-width: 480px; margin: 12vh auto; text-align: left; }
+
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 50; }
+  .modal { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; width: 100%; max-width: 380px; }
+  .modal h3 { margin: 0 0 14px; font-size: 15px; }
+  .modal label { display: block; font-size: 12px; color: var(--text-dim); margin: 12px 0 5px; }
+  .modal input, .modal select { width: 100%; padding: 9px 11px; border-radius: 7px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 13px; }
+  .modal-actions { display: flex; gap: 8px; margin-top: 18px; justify-content: flex-end; }
+</style>
+
+<div id="app" data-supabase-url={SUPABASE_URL} data-supabase-anon-key={SUPABASE_ANON_KEY}></div>
+
+<script type="module">
+  // Imported from the npm package (bundled by Vite into a same-origin script) rather
+  // than a CDN like esm.sh — the site's CSP is `script-src 'self' ...` on purpose
+  // (see server.js), and an external script host would just be silently blocked.
+  // Config comes in via data-* attributes (not define:vars) specifically so this stays
+  // a real ES module Vite can bundle — define:vars forces is:inline, which would leave
+  // the bare `import '@supabase/supabase-js'` unresolved in the browser.
+  import { createClient } from '@supabase/supabase-js';
+
+  const app = document.getElementById('app');
+  const SUPABASE_URL = app.dataset.supabaseUrl;
+  const SUPABASE_ANON_KEY = app.dataset.supabaseAnonKey;
+
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    app.innerHTML = `
+      <div class="config-warning">
+        <b>Dashboard isn't wired up yet.</b> This page needs <code>PUBLIC_SUPABASE_URL</code> and
+        <code>PUBLIC_SUPABASE_ANON_KEY</code> set at build time to connect to a Supabase project,
+        and that same URL added to <code>connect-src</code> in server.js's CSP (it reads
+        <code>PUBLIC_SUPABASE_URL</code> automatically — see the comment there).
+        Calibration itself doesn't need this — <a href="/labs/stickcalibration/calibrate">the wizard</a>
+        works with no account. This page is only for saved history and multi-controller tracking.
+      </div>`;
+  } else {
+    initDashboard();
+  }
+
+  async function initDashboard() {
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    async function startCheckout(tier, btn) {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return;
+      if (btn) { btn.disabled = true; btn.textContent = 'Redirecting…'; }
+      try {
+        const res = await fetch('/api/labs/stickcalibration/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+          body: JSON.stringify({ tier }),
+        });
+        const body = await res.json();
+        if (!res.ok || !body.url) throw new Error(body.error || 'Checkout failed to start.');
+        window.location.href = body.url;
+      } catch (err) {
+        alert(err.message);
+        if (btn) { btn.disabled = false; btn.textContent = tier === 'plus' ? 'Upgrade to Plus' : 'Upgrade to Pro'; }
+      }
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const checkoutStatus = params.get('checkout');
+
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) {
+      renderGate();
+    } else {
+      renderApp(session);
+    }
+
+    supabase.auth.onAuthStateChange((_event, newSession) => {
+      if (newSession) renderApp(newSession);
+      else renderGate();
+    });
+
+    function renderGate() {
+      app.innerHTML = `
+        <div class="gate">
+          <div class="brand" style="justify-content:center; margin-bottom:18px;">
+            <div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><rect x="2.5" y="7.5" width="19" height="10" rx="4.5"></rect></svg></div>
+            <div class="brand-name">Stick Calibration</div>
+          </div>
+          <p class="page-sub">Sign in to save calibration history across your controllers.</p>
+          <input id="emailInput" type="email" placeholder="you@example.com" autocomplete="email">
+          <button class="btn primary" id="sendLinkBtn">Send sign-in link</button>
+          <div id="gateMsg" class="hint" hidden></div>
+        </div>`;
+      document.getElementById('sendLinkBtn').addEventListener('click', async () => {
+        const email = document.getElementById('emailInput').value.trim();
+        const msg = document.getElementById('gateMsg');
+        if (!email) return;
+        const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.href } });
+        msg.hidden = false;
+        msg.textContent = error ? error.message : `Check ${email} for a sign-in link.`;
+        msg.className = error ? 'err' : 'hint';
+      });
+    }
+
+    async function renderApp(session) {
+      const userId = session.user.id;
+      const email = session.user.email || '';
+
+      const [{ data: controllers }, { data: subRow }] = await Promise.all([
+        supabase.from('controllers').select('*').order('created_at', { ascending: false }),
+        supabase.from('subscriptions').select('*').eq('user_id', userId).maybeSingle(),
+      ]);
+
+      const tier = subRow?.tier || 'free';
+      const locked = tier === 'free';
+
+      const controllersWithHistory = await Promise.all((controllers || []).map(async (c) => {
+        const { data: history } = await supabase
+          .from('calibrations')
+          .select('*')
+          .eq('controller_id', c.id)
+          .order('created_at', { ascending: false })
+          .limit(10);
+        return { ...c, history: history || [] };
+      }));
+
+      app.innerHTML = `
+        <div class="shell">
+          <nav class="sidenav">
+            <div class="brand">
+              <div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round"><rect x="2.5" y="7.5" width="19" height="10" rx="4.5"></rect></svg></div>
+              <div class="brand-name">Stick Calibration</div>
+            </div>
+            <div class="sidenav-foot">
+              <div class="plan-card">
+                <div class="label">Plan</div>
+                <div class="plan-name">${tier[0].toUpperCase() + tier.slice(1)}</div>
+                <div class="plan-meta">${locked ? 'History not saved' : 'Full trend history'}</div>
+                ${locked ? '<button class="btn primary" id="upgradePlusBtn">Upgrade to Plus</button>' : '<a class="btn" href="/contact">Manage plan</a>'}
+              </div>
+            </div>
+          </nav>
+          <main class="main">
+            ${checkoutStatus === 'success' ? '<div class="empty-history" style="margin-bottom:16px;">Payment received — your plan updates within a few seconds. Refresh if it still shows Free.</div>' : ''}
+            ${checkoutStatus === 'cancelled' ? '<div class="empty-history" style="margin-bottom:16px;">Checkout cancelled — no charge was made.</div>' : ''}
+            <div class="topbar">
+              <div>
+                <h1 class="page-title">Your controllers</h1>
+                <p class="page-sub">Signed in as ${email}</p>
+              </div>
+              <div class="avatar-chip">
+                <div class="avatar">${email.slice(0, 2).toUpperCase()}</div>
+                <button class="btn small" id="signOutBtn">Sign out</button>
+              </div>
+            </div>
+
+            <div class="kpi-row">
+              <div class="kpi"><div class="label">Controllers tracked</div><div class="kpi-val mono">${controllersWithHistory.length}</div></div>
+              <div class="kpi"><div class="label">Calibrations logged</div><div class="kpi-val mono">${controllersWithHistory.reduce((n, c) => n + c.history.length, 0)}</div></div>
+              <div class="kpi"><div class="label">Plan</div><div class="kpi-val">${tier[0].toUpperCase() + tier.slice(1)}</div></div>
+            </div>
+
+            <div class="section-head">
+              <div class="section-title">Controllers</div>
+              <button class="btn" id="addControllerBtn">+ Add controller</button>
+            </div>
+            <div class="controller-grid" id="controllerGrid"></div>
+          </main>
+        </div>`;
+
+      document.getElementById('signOutBtn').addEventListener('click', () => supabase.auth.signOut());
+      document.getElementById('addControllerBtn').addEventListener('click', () => openAddModal());
+      document.getElementById('upgradePlusBtn')?.addEventListener('click', (e) => startCheckout('plus', e.target));
+
+      renderControllerGrid(controllersWithHistory, locked);
+
+      function renderControllerGrid(list, locked) {
+        const grid = document.getElementById('controllerGrid');
+        if (list.length === 0) {
+          grid.innerHTML = `<div class="empty-history">No controllers yet. Add one, then calibrate it from <a href="/labs/stickcalibration/calibrate">the wizard</a>.</div>`;
+          return;
+        }
+        grid.innerHTML = list.map(c => {
+          const last = c.history[0];
+          return `<div class="controller-card" data-id="${c.id}">
+            <div class="controller-row" data-toggle="${c.id}">
+              <div class="cr-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.7" stroke-linecap="round"><rect x="2.5" y="7.5" width="19" height="10" rx="4.5"></rect></svg></div>
+              <div class="cr-name-wrap">
+                <div class="cr-name">${escapeHtml(c.nickname)}</div>
+                <div class="cr-id mono">${c.model}</div>
+              </div>
+              <div class="cr-meta">
+                <span class="health-chip ${last ? 'good' : 'none'}"><span class="dot"></span>${last ? 'Calibrated' : 'Never calibrated'}</span><br>
+                ${last ? `Last fixed <b>${new Date(last.created_at).toLocaleDateString()}</b>` : ''}
+              </div>
+              <svg class="cr-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg>
+            </div>
+            <div class="detail-panel">
+              ${locked
+                ? `<div class="empty-history">Calibration history is a Plus feature. <button class="btn small" data-upgrade-inline>Upgrade</button> to see it here.</div>`
+                : (c.history.length === 0
+                  ? `<div class="empty-history">No calibrations logged yet for this controller.</div>`
+                  : `<div class="table-scroll"><table class="history">
+                      <thead><tr><th>Date</th><th>Before</th><th>After</th><th>Trigger</th></tr></thead>
+                      <tbody>${c.history.map(h => `<tr>
+                        <td class="mono">${new Date(h.created_at).toLocaleDateString()}</td>
+                        <td class="mono">${h.drift_before_deg ?? '—'}</td>
+                        <td class="mono drift-improve">${h.drift_after_deg ?? '—'}</td>
+                        <td>${h.trigger}</td>
+                      </tr>`).join('')}</tbody>
+                    </table></div>`)}
+              <div class="detail-actions">
+                <a class="btn primary" href="/labs/stickcalibration/calibrate">Recalibrate now</a>
+                <button class="btn small" data-delete="${c.id}">Remove controller</button>
+              </div>
+            </div>
+          </div>`;
+        }).join('');
+
+        grid.querySelectorAll('[data-toggle]').forEach(el => {
+          el.addEventListener('click', () => el.closest('.controller-card').classList.toggle('open'));
+        });
+        grid.querySelectorAll('[data-upgrade-inline]').forEach(el => {
+          el.addEventListener('click', (e) => { e.stopPropagation(); startCheckout('plus', e.target); });
+        });
+        grid.querySelectorAll('[data-delete]').forEach(el => {
+          el.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            if (!confirm('Remove this controller and its history?')) return;
+            await supabase.from('controllers').delete().eq('id', el.dataset.delete);
+            renderApp(session);
+          });
+        });
+      }
+
+      function openAddModal() {
+        const backdrop = document.createElement('div');
+        backdrop.className = 'modal-backdrop';
+        backdrop.innerHTML = `
+          <div class="modal">
+            <h3>Add a controller</h3>
+            <label for="nickInput">Nickname</label>
+            <input id="nickInput" placeholder="e.g. Living room DualSense">
+            <label for="modelSelect">Model</label>
+            <select id="modelSelect">
+              <option value="DS4">DualShock 4</option>
+              <option value="DS5">DualSense</option>
+              <option value="DS5_Edge">DualSense Edge</option>
+              <option value="VR2">PSVR2 Sense</option>
+            </select>
+            <div class="modal-actions">
+              <button class="btn" id="cancelAdd">Cancel</button>
+              <button class="btn primary" id="confirmAdd">Add</button>
+            </div>
+          </div>`;
+        document.body.appendChild(backdrop);
+        backdrop.addEventListener('click', (e) => { if (e.target === backdrop) backdrop.remove(); });
+        document.getElementById('cancelAdd').addEventListener('click', () => backdrop.remove());
+        document.getElementById('confirmAdd').addEventListener('click', async () => {
+          const nickname = document.getElementById('nickInput').value.trim() || 'My controller';
+          const model = document.getElementById('modelSelect').value;
+          await supabase.from('controllers').insert({
+            user_id: userId,
+            nickname,
+            model,
+            serial_hash: 'unset', // populated by the wizard once it's wired to write real hardware serials
+          });
+          backdrop.remove();
+          renderApp(session);
+        });
+      }
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+</script>
+</body>
+</html>

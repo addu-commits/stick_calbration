@@ -1,0 +1,8 @@
+{
+  "name": "stick-calibration",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
+}
